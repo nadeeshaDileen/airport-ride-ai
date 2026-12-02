@@ -3,7 +3,8 @@
 // tool and what arguments to send. Your code runs the tool and returns the result.
 
 import type { Tool } from '@aws-sdk/client-bedrock-runtime';
-import { estimateFare, getFlightStatus, VEHICLE_TYPES, type FareInput } from './taxi-tools.js';
+import z from 'zod';
+import { estimateFare, getFlightStatus, VEHICLE_TYPES } from './taxi-tools.js';
 
 export const TAXI_TOOLS: Tool[] = [
   {
@@ -41,13 +42,34 @@ export const TAXI_TOOLS: Tool[] = [
   },
 ];
 
+// The JSON schemas above guide the model, but nothing forces it to follow them.
+// These zod schemas check the input before it reaches the business logic.
+const FareInputSchema = z.object({
+  vehicleType: z.string(),
+  destination: z.string().optional(),
+  distanceKm: z.number().optional(),
+  pickupHour: z.number().int().min(0).max(23).optional(),
+});
+const FlightInputSchema = z.object({ flightNumber: z.string() });
+
+// Turn zod issues into one short message the model can read and act on.
+function invalidInput(name: string, error: z.ZodError) {
+  const problems = error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`);
+  return { error: `Invalid input for ${name}. ${problems.join('; ')}` };
+}
+
 // Run a taxi tool by name. Returns an object the model can read as JSON.
+// Bad input returns an error object instead of throwing, so the model can retry or ask the customer.
 export function runTaxiTool(name: string, input: unknown): Record<string, unknown> {
   switch (name) {
-    case 'estimate_fare':
-      return estimateFare(input as FareInput);
-    case 'get_flight_status':
-      return getFlightStatus(input as { flightNumber: string });
+    case 'estimate_fare': {
+      const parsed = FareInputSchema.safeParse(input);
+      return parsed.success ? estimateFare(parsed.data) : invalidInput(name, parsed.error);
+    }
+    case 'get_flight_status': {
+      const parsed = FlightInputSchema.safeParse(input);
+      return parsed.success ? getFlightStatus(parsed.data) : invalidInput(name, parsed.error);
+    }
     default:
       return { error: `Unknown tool: ${name}` };
   }
