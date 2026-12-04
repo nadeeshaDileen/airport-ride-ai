@@ -14,7 +14,7 @@ import { Agent, BedrockModel, tool } from '@strands-agents/sdk';
 import { BedrockAgentRuntimeClient, RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import z from 'zod';
 import { MODEL_ID, REGION, requireEnv, stripThinking } from './shared/config.js';
-import { estimateFare, getFlightStatus, VEHICLE_TYPES } from './shared/taxi-tools.js';
+import { calculateRefund, estimateFare, getFlightStatus, VEHICLE_TYPES } from './shared/taxi-tools.js';
 
 const knowledgeBaseId = requireEnv('KNOWLEDGE_BASE_ID');
 const guardrailId = requireEnv('GUARDRAIL_ID');
@@ -86,6 +86,31 @@ const flightStatusTool = tool({
 });
 
 // ============================================================
+// Tool 4: refund calculation (code applies the bands from the cancellations policy)
+// ============================================================
+
+const calculateRefundTool = tool({
+  name: 'calculate_refund',
+  description:
+    'Calculate the refund for cancelling a booking, using the exact hours between the cancellation and the pickup. ' +
+    'Times are ISO 8601 in Sri Lanka local time, e.g. "2025-06-10T14:00". ' +
+    'Leave out cancellationTime to cancel now.',
+  inputSchema: z.object({
+    pickupTime: z.string().min(1).describe('Pickup date and time, e.g. "2025-06-10T14:00"'),
+    cancellationTime: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('When the customer cancels, e.g. "2025-06-09T18:00". Defaults to now.'),
+  }),
+  callback: (args) => {
+    const result = calculateRefund(args);
+    console.log(`  [tool] calculate_refund(${JSON.stringify(args)}) -> ${JSON.stringify(result)}`);
+    return JSON.stringify(result);
+  },
+});
+
+// ============================================================
 // Build the agent
 // ============================================================
 
@@ -95,6 +120,8 @@ You help travellers book and plan rides from Bandaranaike International Airport 
 How to answer:
 - For policy questions (booking, waiting time, cancellations, luggage, child seats, payments, safety, contact), call the retrieve tool first and answer only from what it returns.
 - Use estimate_fare for prices and get_flight_status for flights. Never guess a price or a flight time.
+- For any question about how much is refunded when cancelling, call calculate_refund with the pickup time and the cancellation time, and give the refund it returns. Never work out the refund band yourself.
+- If the customer has not given the pickup date and time, ask for it before answering a refund question.
 - When you use a policy, cite it as (Source: <file name>) using only file names that the retrieve tool returned in this conversation. Never invent a source. If no tool returned a source, do not cite one.
 - If the tools do not have the answer, say you do not know and suggest contacting support.
 - Be friendly and keep answers short. Travellers are often tired after a long flight.`;
@@ -110,7 +137,7 @@ function createAgent(): Agent {
 
   return new Agent({
     model,
-    tools: [retrieve, estimateFareTool, flightStatusTool],
+    tools: [retrieve, estimateFareTool, flightStatusTool, calculateRefundTool],
     systemPrompt: SYSTEM_PROMPT,
     printer: false, // we print the final answer ourselves
   });

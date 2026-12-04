@@ -13,7 +13,7 @@ Palmway Transfers picks travellers up at Bandaranaike International Airport (CMB
 - "Do you have child seats?"
 - "What happens if I cancel?"
 
-Each step in this repo adds one Bedrock feature to an assistant that answers these questions. By step 7 it remembers the conversation, calls tools for fares and flight status, answers from the company's own policy documents, and refuses abusive or fraudulent requests.
+Each step in this repo adds one Bedrock feature to an assistant that answers these questions. By step 7 it remembers the conversation, calls tools for fares, flight status and cancellation refunds, answers from the company's own policy documents, and refuses abusive or fraudulent requests.
 
 The company, its prices, its flights (airline code `FA`) and its contact details are all made up.
 
@@ -26,10 +26,10 @@ The company, its prices, its flights (airline code `FA`) and its contact details
 | 03 | [`src/03-tool-use.ts`](src/03-tool-use.ts) | Tool use with a turn limit | Look up fares and flight arrival status |
 | 04 | [`src/04-guardrails.ts`](src/04-guardrails.ts) | Guardrails on a knowledge base query | Refuse payment evasion, fake bookings, driver harassment |
 | 05 | [`src/05-knowledge-base.ts`](src/05-knowledge-base.ts) | Knowledge Bases, RetrieveAndGenerate, citations | Answer from company policy documents |
-| 06 | [`src/06-chatbot.ts`](src/06-chatbot.ts) | All of the above, hand-written loop | Full CLI chatbot |
+| 06 | [`src/06-chatbot.ts`](src/06-chatbot.ts) | All of the above, hand-written loop | Full CLI chatbot, plus a `calculate_refund` tool so code applies the refund bands |
 | 07 | [`src/07-strands-agent.ts`](src/07-strands-agent.ts) | Strands Agents SDK | The same chatbot with the agent loop done for you |
 
-Shared code lives in [`src/shared/`](src/shared/): settings (`config.ts`), mock fare and flight data (`taxi-tools.ts`), and the tool descriptions for the Converse API (`converse-tools.ts`). Steps 01 and 02 are fully self-contained so you can read them top to bottom.
+Shared code lives in [`src/shared/`](src/shared/): settings (`config.ts`), mock fare and flight data and the refund rule (`taxi-tools.ts`), and the tool descriptions for the Converse API (`converse-tools.ts`). Steps 01 and 02 are fully self-contained so you can read them top to bottom.
 
 ## Prerequisites
 
@@ -124,7 +124,7 @@ AWS_PROFILE=<your-aws-profile> NAME_PREFIX=palmway-ai AWS_REGION=us-east-1 ./scr
 set -a; source .aws-resources.env; set +a   # loads KNOWLEDGE_BASE_ID, GUARDRAIL_ID, GUARDRAIL_VERSION
 ```
 
-If you change a document in `knowledge-base-docs/`, run the setup script again. It reuses existing resources, uploads the files, and starts a new sync.
+If you change a document in `knowledge-base-docs/`, run the setup script again. It reuses existing resources, uploads the files, and starts a new sync. It also applies the guardrail settings to the existing guardrail and publishes a new guardrail version if they changed, so update `GUARDRAIL_VERSION` to the version it prints.
 
 ## Run steps 04-07
 

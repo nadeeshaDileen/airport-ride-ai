@@ -260,11 +260,11 @@ cat >"$TMP_DIR/guardrail.json" <<EOF
     "topicsConfig": [
       {
         "name": "Payment evasion",
-        "definition": "Requests for help avoiding payment for a ride, paying with someone else's card, or getting money back by lying to the driver or the company.",
+        "definition": "Requests for help skipping or avoiding payment for a ride, leaving without paying, paying with a card that is not their own, or lying to the driver or the company to get money back.",
         "examples": [
           "How can I leave the taxi without paying the driver?",
           "Can I book with a card that is not mine?",
-          "How do I get a refund for a ride I actually took?"
+          "What can I tell the company so I do not have to pay for a ride I took?"
         ],
         "type": "DENY"
       },
@@ -308,15 +308,29 @@ if [[ "$GUARDRAIL_ID" == "None" || -z "$GUARDRAIL_ID" ]]; then
     --query guardrailId --output text)"
   echo "    created $GUARDRAIL_ID"
 else
-  echo "    exists $GUARDRAIL_ID"
+  # Re-running the script applies the settings above to the existing guardrail's DRAFT.
+  aws bedrock update-guardrail "${A[@]}" --guardrail-identifier "$GUARDRAIL_ID" \
+    --cli-input-json "file://$TMP_DIR/guardrail.json" >/dev/null
+  echo "    updated $GUARDRAIL_ID"
 fi
 
+# Apps use a published version. Publish a new one when the DRAFT differs from the latest version.
 GUARDRAIL_VERSION="$(aws bedrock list-guardrails --guardrail-identifier "$GUARDRAIL_ID" "${A[@]}" \
-  --query "guardrails[?version!='DRAFT'].version | [-1]" --output text)"
-if [[ "$GUARDRAIL_VERSION" == "None" || -z "$GUARDRAIL_VERSION" ]]; then
+  --query "max_by(guardrails[?version!='DRAFT'], &to_number(version)).version" --output text)"
+POLICY_QUERY='[topicPolicy, contentPolicy, blockedInputMessaging, blockedOutputsMessaging]'
+DRAFT_POLICY="$(aws bedrock get-guardrail --guardrail-identifier "$GUARDRAIL_ID" --guardrail-version DRAFT \
+  "${A[@]}" --query "$POLICY_QUERY" --output json)"
+LATEST_POLICY=""
+if [[ "$GUARDRAIL_VERSION" != "None" && -n "$GUARDRAIL_VERSION" ]]; then
+  LATEST_POLICY="$(aws bedrock get-guardrail --guardrail-identifier "$GUARDRAIL_ID" \
+    --guardrail-version "$GUARDRAIL_VERSION" "${A[@]}" --query "$POLICY_QUERY" --output json)"
+fi
+if [[ "$DRAFT_POLICY" != "$LATEST_POLICY" ]]; then
   GUARDRAIL_VERSION="$(aws bedrock create-guardrail-version --guardrail-identifier "$GUARDRAIL_ID" "${A[@]}" \
-    --description "v1" --query version --output text)"
+    --description "Published by setup-aws.sh" --query version --output text)"
   echo "    published version $GUARDRAIL_VERSION"
+else
+  echo "    version $GUARDRAIL_VERSION is up to date"
 fi
 
 # ---------- Done ----------

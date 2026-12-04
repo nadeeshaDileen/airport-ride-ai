@@ -1,6 +1,7 @@
 // Step 6: a CLI chatbot for Palmway Transfers that combines the earlier steps.
 //   - memory (step 2): the `history` array is sent on every call
 //   - tools (step 3): estimate_fare and get_flight_status
+//   - calculate_refund: code applies the refund bands from the cancellations policy
 //   - knowledge base (step 5): the search_company_docs tool calls the Retrieve API
 //   - guardrail (step 4): guardrailConfig on every Converse call
 //
@@ -21,7 +22,7 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import { BedrockAgentRuntimeClient, RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { MODEL_ID, REGION, requireEnv, stripThinking } from './shared/config.js';
-import { TAXI_TOOLS, runTaxiTool } from './shared/converse-tools.js';
+import { REFUND_TOOL, TAXI_TOOLS, runTaxiTool } from './shared/converse-tools.js';
 
 const MAX_TOOL_TURNS = 5;
 
@@ -39,6 +40,9 @@ const SYSTEM = [
       'For questions about policies (booking, waiting time, cancellations, luggage, child seats, payments, safety, contact), ' +
       'call search_company_docs first and answer ONLY from its results. ' +
       'Use estimate_fare for prices and get_flight_status for flights. Never guess prices or flight times. ' +
+      'For any question about how much is refunded when cancelling, call calculate_refund with the pickup time ' +
+      'and the cancellation time, and give the refund it returns. Never work out the refund band yourself. ' +
+      'If the customer has not given the pickup date and time, ask for it before answering. ' +
       'If the tools do not give the answer, say you do not know and suggest contacting support. ' +
       'Keep answers short. Never show your reasoning or tool calls to the customer.',
   },
@@ -80,6 +84,7 @@ const toolConfig: ToolConfiguration = {
       },
     },
     ...TAXI_TOOLS,
+    REFUND_TOOL,
   ],
 };
 

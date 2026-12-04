@@ -1,10 +1,11 @@
-// Tool descriptions for the Converse API (used by steps 03 and 06).
+// Tool descriptions for the Converse API (TAXI_TOOLS is used by steps 03 and 06,
+// REFUND_TOOL by step 06 only).
 // The model reads the name, description, and JSON schema to decide when to call a
 // tool and what arguments to send. Your code runs the tool and returns the result.
 
 import type { Tool } from '@aws-sdk/client-bedrock-runtime';
 import z from 'zod';
-import { estimateFare, getFlightStatus, VEHICLE_TYPES } from './taxi-tools.js';
+import { calculateRefund, estimateFare, getFlightStatus, VEHICLE_TYPES } from './taxi-tools.js';
 
 export const TAXI_TOOLS: Tool[] = [
   {
@@ -42,6 +43,29 @@ export const TAXI_TOOLS: Tool[] = [
   },
 ];
 
+export const REFUND_TOOL: Tool = {
+  toolSpec: {
+    name: 'calculate_refund',
+    description:
+      'Calculate the refund for cancelling a booking, using the exact hours between the cancellation and the pickup. ' +
+      'Times are ISO 8601 in Sri Lanka local time, e.g. "2025-06-10T14:00". ' +
+      'Leave out cancellationTime to cancel now.',
+    inputSchema: {
+      json: {
+        type: 'object',
+        properties: {
+          pickupTime: { type: 'string', description: 'Pickup date and time, e.g. "2025-06-10T14:00"' },
+          cancellationTime: {
+            type: 'string',
+            description: 'When the customer cancels, e.g. "2025-06-09T18:00". Defaults to now.',
+          },
+        },
+        required: ['pickupTime'],
+      },
+    },
+  },
+};
+
 // The JSON schemas above guide the model, but nothing forces it to follow them.
 // These zod schemas check the input before it reaches the business logic.
 const FareInputSchema = z.object({
@@ -51,6 +75,10 @@ const FareInputSchema = z.object({
   pickupHour: z.number().int().min(0).max(23).optional(),
 });
 const FlightInputSchema = z.object({ flightNumber: z.string() });
+const RefundInputSchema = z.object({
+  pickupTime: z.string().min(1),
+  cancellationTime: z.string().min(1).optional(),
+});
 
 // Turn zod issues into one short message the model can read and act on.
 function invalidInput(name: string, error: z.ZodError) {
@@ -69,6 +97,10 @@ export function runTaxiTool(name: string, input: unknown): Record<string, unknow
     case 'get_flight_status': {
       const parsed = FlightInputSchema.safeParse(input);
       return parsed.success ? getFlightStatus(parsed.data) : invalidInput(name, parsed.error);
+    }
+    case 'calculate_refund': {
+      const parsed = RefundInputSchema.safeParse(input);
+      return parsed.success ? calculateRefund(parsed.data) : invalidInput(name, parsed.error);
     }
     default:
       return { error: `Unknown tool: ${name}` };
