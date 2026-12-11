@@ -2,7 +2,7 @@
 
 Learn Amazon Bedrock with Node.js and TypeScript, one small script at a time, by building an AI assistant for **Palmway Transfers**, a fictional airport transfer company in Sri Lanka.
 
-Blog series: [Building an AI assistant for an airport taxi company with Amazon Bedrock](<blog-series-link>) (link coming soon).
+Blog series on Medium: [Building an AI Taxi Assistant with Amazon Bedrock](https://medium.com/@nadeeshadileen/list/building-an-ai-taxi-assistant-with-amazon-bedrock-48718fc9f7c9)
 
 ## The story
 
