@@ -31,6 +31,62 @@ The company, its prices, its flights (airline code `FA`) and its contact details
 
 Shared code lives in [`src/shared/`](src/shared/): settings (`config.ts`), mock fare and flight data and the refund rule (`taxi-tools.ts`), and the tool descriptions for the Converse API (`converse-tools.ts`). Steps 01 and 02 are fully self-contained so you can read them top to bottom.
 
+## Architecture
+This is how the full assistant in steps 06 and 07 answers a customer. Solid arrows happen on every chat turn. Dashed arrows happen once, when you run the setup script.
+```mermaid
+flowchart LR
+  user([Customer in the CLI])
+  subgraph app["Node.js app: 06-chatbot.ts / 07-strands-agent.ts"]
+    loop["Agent loop<br/>history and tool calls"]
+    tools["Local tools<br/>estimate_fare, get_flight_status, calculate_refund"]
+    search["Knowledge base search tool<br/>search_company_docs in 06, retrieve in 07"]
+  end
+  subgraph bedrock["Amazon Bedrock, us-east-1"]
+    converse["Converse API"]
+    guard["Guardrail<br/>content filters and denied topics"]
+    nova["Amazon Nova Lite"]
+    retrieve["Retrieve API"]
+    kb["Knowledge base"]
+    titan["Titan Text Embeddings V2"]
+  end
+  subgraph storage["Storage"]
+    docs[("S3 bucket<br/>10 policy documents")]
+    vectors[("S3 Vectors index")]
+  end
+  setup["scripts/setup-aws.sh"]
+
+  user -->|"(1) question"| loop
+  loop -->|"(2) history and tool specs"| converse
+  converse -->|"(3) check input"| guard
+  guard --> nova
+  nova -->|"(4) answer or toolUse"| loop
+  loop -->|"(5) run tool"| tools
+  loop -->|"(6) search"| search
+  search --> retrieve
+  retrieve --> kb
+  kb --> vectors
+  loop -->|"(7) tool results, output checked"| converse
+  loop -->|"(8) answer"| user
+
+  setup -.->|"(A) upload"| docs
+  docs -.->|"(B) sync"| kb
+  kb -.->|"(C) embed"| titan
+  titan -.->|"(C) store"| vectors
+```
+Each chat turn:
+1. The customer types a question in the CLI, and the agent loop adds it to the conversation history.
+2. The loop sends the whole history and the tool descriptions to the Bedrock Converse API.
+3. The guardrail checks the customer's input. If it hits a denied topic or a content filter, the guardrail's message is returned and the model is not used.
+4. Amazon Nova Lite replies with either a final answer or a `toolUse` request that names a tool and its input.
+5. For fares, flight status and refunds, the loop runs a local tool in Node.js with mock data.
+6. For policy questions, the search tool calls the Retrieve API. Bedrock searches the knowledge base, which finds the closest text chunks in the S3 Vectors index.
+7. The loop sends the tool results back through the Converse API, and Nova Lite writes the answer. The guardrail checks the model's output before it is returned.
+8. The loop shows the answer to the customer. In step 06 this loop is hand-written; in step 07 the Strands Agents SDK runs it.
+One-time setup with `scripts/setup-aws.sh`:
+- **A.** The script uploads the 10 documents in `knowledge-base-docs/` to an S3 bucket.
+- **B.** A knowledge base sync reads the documents from S3.
+- **C.** Titan Text Embeddings V2 turns each chunk into a vector, and the vectors are stored in the S3 Vectors index.
+Steps 01-05 use parts of this picture. Steps 01-03 call only the Converse API and Nova Lite. Steps 04-05 query the knowledge base with RetrieveAndGenerate, where Bedrock retrieves the documents and runs the model for you, and step 04 adds the guardrail.
 ## Prerequisites
 
 - Node.js 20 or later (tested with Node.js 24)
